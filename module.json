@@ -1,15 +1,15 @@
 {
   "id": "ginzzzu-portraits",
-  "title": "Ginzzzu's Portraits & NPC Dock",
+  "title": "Ginzzzu's Portraits & NPC Dock (perf fork)",
   "description": "System-agnostic actor's portraits and NPC dock.",
-  "version": "#{VERSION}#",
+  "version": "2.1.6-perf.1",
   "library": "false",
   "socket": true,
   "compatibility": {
     "minimum": 12,
     "verified": 14
   },
-  "authors": [ 
+  "authors": [
     {
       "name": "Ginzzzu",
       "email": "stepangrakov@gmail.com",
@@ -51,9 +51,7 @@
       "path": "lang/ru.json"
     }
   ],
-  "url": "#{URL}#",
-  "manifest": "#{MANIFEST}#",
-  "download": "#{DOWNLOAD}#",
+  "url": "https://github.com/Oxy949/ginzzzu-portraits",
   "license": "MIT",
   "readme": "README.md",
   "media": [
