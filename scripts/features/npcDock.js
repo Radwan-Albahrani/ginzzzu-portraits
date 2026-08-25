@@ -169,6 +169,8 @@ import {
       root.classList.toggle("npc-rows-1", rows === 1);
       root.classList.toggle("npc-rows-2", rows === 2);
       root.classList.toggle("npc-rows-3plus", rows >= 3);
+      // The rows setting feeds the player column count, which is now resolved in JS.
+      applyDockGridColumns(root.querySelector(".players"), "players");
     }
   }
 
@@ -584,6 +586,47 @@ import {
     try { delete btn.dataset.dragging; } catch(e) { btn.removeAttribute && btn.removeAttribute('data-dragging'); }
   }
 
+
+  // ── Dock grid columns ────────────────────────────────────────────────────────
+  // Replaces the `:not(:has(.item:nth-child(N)))` rules that used to decide column
+  // count. These tables reproduce the ORIGINAL cascade exactly, including the
+  // 3+-rows case where the item-count rules outranked the rows class (>=5 items
+  // gave 1 column but 3-4 items gave 2) - preserved deliberately so the dock keeps
+  // laying out the way it does today.
+  function getPlayerDockColumns(count, rows) {
+    if (rows === 2) return count < 2 ? 1 : 2;
+    if (rows >= 3) {
+      if (count < 3) return 1;
+      if (count < 5) return 2;
+      return 1;
+    }
+    if (count < 3) return 1;
+    if (count < 5) return 2;
+    return 3;
+  }
+
+  function getNpcFavColumns(count) {
+    if (count < 3) return 1;
+    if (count < 5) return 2;
+    return 3;
+  }
+
+  function applyDockGridColumns(container, kind) {
+    if (!container) return;
+    const count = container.querySelectorAll(":scope > .item").length;
+
+    if (kind === "players") {
+      container.classList.toggle("ginzzzu-dock-empty", count === 0);
+      const rows = getNpcDockRows();
+      const columns = getPlayerDockColumns(count, rows);
+      container.style.gridTemplateColumns =
+        `repeat(${columns}, var(--ginzzzu-player-card-size))`;
+      return;
+    }
+
+    container.style.gridTemplateColumns = `repeat(${getNpcFavColumns(count)}, 1fr)`;
+  }
+
   // Построить карточки players (type "player") с учетом фильтра по папке
   function buildPlayers(container) {
     container.innerHTML = "";
@@ -680,6 +723,7 @@ import {
       fragment.appendChild(btn);
     }
     container.appendChild(fragment);
+    applyDockGridColumns(container, "players");
   }
 
     // Построить карточки NPC (с учётом фильтров, БЕЗ избранных — они в отдельной колонке)
@@ -877,6 +921,7 @@ import {
       fragment.appendChild(btn);
     }
     containerFavs.appendChild(fragment);
+    applyDockGridColumns(containerFavs, "favs");
   }
 
 

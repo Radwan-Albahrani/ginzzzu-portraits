@@ -249,17 +249,13 @@ body.ginzzzu-sidebar-expanded:not(.ginzzzu-sidebar-content-active).ginzzzu-quick
   overscroll-behavior-x: contain;
 }
 
-/* Если элементов < 5, используем 2 столбца */
-#ginzzzu-npc-dock .players:not(:has(.item:nth-child(5))) {
-  grid-template-columns: repeat(2, 1fr);
-}
-
-/* Если элементов < 3, используем 1 столбец */
-#ginzzzu-npc-dock .players:not(:has(.item:nth-child(3))) {
-  grid-template-columns: repeat(1, 1fr);
-}
-
-#ginzzzu-npc-dock .players:not(:has(.item:nth-child(1))) {
+/* Column count used to come from a stack of `:not(:has(.item:nth-child(N)))`
+   rules. `:has()` is a relational selector: the engine re-evaluates it and
+   invalidates matching ancestors on every mutation of the subtree it inspects,
+   which is exactly what a dock rebuild does to this container. The count is
+   already known in JS at build time, so applyDockGridColumns() writes the track
+   list directly and none of it needs matching. */
+#ginzzzu-npc-dock .players.ginzzzu-dock-empty {
     display: none;
     visibility: hidden;
 }
@@ -273,29 +269,6 @@ body.ginzzzu-sidebar-expanded:not(.ginzzzu-sidebar-content-active).ginzzzu-quick
   max-height: var(--ginzzzu-player-panel-height);
 }
 
-#ginzzzu-npc-dock .players:not(:has(.item:nth-child(5))) {
-  grid-template-columns: repeat(2, var(--ginzzzu-player-card-size));
-}
-
-#ginzzzu-npc-dock .players:not(:has(.item:nth-child(3))) {
-  grid-template-columns: repeat(1, var(--ginzzzu-player-card-size));
-}
-
-#ginzzzu-npc-dock.npc-rows-2 .players {
-  grid-template-columns: repeat(2, var(--ginzzzu-player-card-size));
-}
-
-#ginzzzu-npc-dock.npc-rows-2 .players:not(:has(.item:nth-child(3))) {
-  grid-template-columns: repeat(2, var(--ginzzzu-player-card-size));
-}
-
-#ginzzzu-npc-dock.npc-rows-2 .players:not(:has(.item:nth-child(2))) {
-  grid-template-columns: repeat(1, var(--ginzzzu-player-card-size));
-}
-
-#ginzzzu-npc-dock.npc-rows-3plus .players {
-  grid-template-columns: repeat(1, var(--ginzzzu-player-card-size));
-}
 
 /* Правая колонка: NPC-лента как раньше, со скроллом колёсиком */
 #ginzzzu-npc-dock .npcs {
@@ -469,15 +442,8 @@ body.ginzzzu-sidebar-expanded:not(.ginzzzu-sidebar-content-active).ginzzzu-quick
   transition: opacity 0.2s ease;
 }
 
-/* Если элементов < 5 , используем 2 столбца */
-#ginzzzu-npc-dock .npc-favs:not(:has(.item:nth-child(5))) {
-  grid-template-columns: repeat(2, 1fr);
-}
-
-/* Если элементов < 3, используем 1 столбец */
-#ginzzzu-npc-dock .npc-favs:not(:has(.item:nth-child(3))) {
-  grid-template-columns: repeat(1, 1fr);
-}
+/* Column count is written inline by applyDockGridColumns() — see the note on
+   .players above for why `:has()` was removed. */
 
 /* уменьшенные карточки — 50% от обычных */
 #ginzzzu-npc-dock .npc-favs .item {
