@@ -131,47 +131,35 @@ export async function configurePortrait(ev, actorSheet) {
             isResolved = true;
 
             try {
+              // ONE merged diff, one round trip. This was six awaited setFlag /
+              // update calls in a row, so Save cost 6x the server latency.
+              const diff = {};
+              const flagPath = key => `flags.${MODULE_ID}.${key}`;
+
               // Save display name
               const input = html.find('input[name="displayName"]').val();
               const value = String(input ?? "").trim();
-
-              if (!value) {
-                await actor.unsetFlag(MODULE_ID, "displayName");
-              } else {
-                await actor.setFlag(MODULE_ID, "displayName", value);
-              }
+              diff[flagPath("displayName")] = value || null;
 
               // Save portrait height multiplier
               const heightInput = html.find('input[name="portraitHeightMultiplier"]').val();
               const heightValue = Number(heightInput ?? 1);
-              if (Number.isFinite(heightValue) && heightValue >= 0) {
-                await actor.setFlag(MODULE_ID, "portraitHeightMultiplier", heightValue);
-              } else {
-                await actor.unsetFlag(MODULE_ID, "portraitHeightMultiplier");
-              }
+              diff[flagPath("portraitHeightMultiplier")] =
+                (Number.isFinite(heightValue) && heightValue >= 0) ? heightValue : null;
 
               const breathingInput = html.find('input[name="portraitBreathingMultiplier"]').val();
               const breathingValue = Number(breathingInput ?? 1);
-              if (Number.isFinite(breathingValue) && breathingValue >= 0) {
-                await actor.setFlag(MODULE_ID, "portraitBreathingMultiplier", breathingValue);
-              } else {
-                await actor.unsetFlag(MODULE_ID, "portraitBreathingMultiplier");
-              }
+              diff[flagPath("portraitBreathingMultiplier")] =
+                (Number.isFinite(breathingValue) && breathingValue >= 0) ? breathingValue : null;
 
               // Save custom portrait image
               const customImageInput = html.find('input[name="portraitCustomImage"]').val();
               const customImageValue = String(customImageInput ?? "").trim();
-              
-              if (!customImageValue) {
-                // Use update with null to ensure the flag change is detected
-                await actor.update({ [FLAG_PORTRAIT_CUSTOM_IMAGE]: null });
-              } else {
-                await actor.setFlag(MODULE_ID, "portraitCustomImage", customImageValue);
-              }
+              diff[FLAG_PORTRAIT_CUSTOM_IMAGE] = customImageValue || null;
 
               // Save "show standard emotions" toggle (default true)
               const showStd = html.find('input[name="showStandardEmotions"]').is(':checked');
-              await actor.setFlag(MODULE_ID, "showStandardEmotions", !!showStd);
+              diff[flagPath("showStandardEmotions")] = !!showStd;
 
               // Save custom emotions
               const emotionItems = html.find('.ginzzzu-emotion-item');
@@ -199,11 +187,9 @@ export async function configurePortrait(ev, actorSheet) {
                 }
               });
 
-              if (emotions.length > 0) {
-                await actor.update({ [FLAG_CUSTOM_EMOTIONS]: emotions });
-              } else {
-                await actor.update({ [FLAG_CUSTOM_EMOTIONS]: [] });
-              }
+              diff[FLAG_CUSTOM_EMOTIONS] = emotions;
+
+              await actor.update(diff);
             } catch (err) {
               console.error(
                 `[${MODULE_ID}] Failed to save portrait config for ${actor.name}`,

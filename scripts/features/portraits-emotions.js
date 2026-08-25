@@ -1,4 +1,5 @@
 import { MODULE_ID, FLAG_PORTRAIT_EMOTION, FLAG_SHOW_STANDARD_EMOTIONS, FLAG_CUSTOM_EMOTIONS, FLAG_EMOTION_HEIGHT_MULTIPLIER, FLAG_PORTRAIT_HEIGHT_MULTIPLIER, EMOTION_COLORS, EMOTIONS, EMOTION_MOTIONS } from "../core/constants.js";
+import { actorUpdateMayAffectPortraits } from "../core/portraitPresentation.js";
 
 
 /**
@@ -436,6 +437,7 @@ import { MODULE_ID, FLAG_PORTRAIT_EMOTION, FLAG_SHOW_STANDARD_EMOTIONS, FLAG_CUS
   // Реакция на изменение актёров
   Hooks.on("updateActor", (actor, diff, options, userId) => {
     if (!actor?.id) return;
+    if (!actorUpdateMayAffectPortraits(diff)) return;
     
     const hasEmotionChange        = foundry.utils.hasProperty(diff, FLAG_PORTRAIT_EMOTION);
     const hasCustomEmotionsChange = foundry.utils.hasProperty(diff, FLAG_CUSTOM_EMOTIONS);

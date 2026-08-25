@@ -57,17 +57,25 @@ function ensureButton(hud, html) {
   const a = getWorldActorFromToken(token);
     if (!a) return;
 
+    // Paint the next state now; the write below still has to round-trip.
+    const nextShown = !isPortraitShown(a);
+    $btn.toggleClass("active", nextShown);
+    $btn.attr("title", game.i18n.localize(
+      nextShown ? "GINZZZUPORTRAITS.tokenHUDHidePortrait" : "GINZZZUPORTRAITS.tokenHUDShowPortrait"
+    ));
+
     // Переключаем портрет актёра (вариант A)
     await globalThis.GinzzzuPortraits?.togglePortrait?.(a);
     globalThis.GinzzzuNPCDock?.rebuildMini?.();
 
-
-    // Обновим tooltip/active (быстро, без ожидания хуков)
+    // Reconcile in case the write was rejected.
     const nowShown = isPortraitShown(a);
-    $btn.toggleClass("active", nowShown);
-    $btn.attr("title", game.i18n.localize(
-      nowShown ? "GINZZZUPORTRAITS.tokenHUDHidePortrait" : "GINZZZUPORTRAITS.tokenHUDShowPortrait"
-    ));
+    if (nowShown !== nextShown) {
+      $btn.toggleClass("active", nowShown);
+      $btn.attr("title", game.i18n.localize(
+        nowShown ? "GINZZZUPORTRAITS.tokenHUDHidePortrait" : "GINZZZUPORTRAITS.tokenHUDShowPortrait"
+      ));
+    }
   });
 
   // Куда вставлять:

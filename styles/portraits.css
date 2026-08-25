@@ -1,84 +1,84 @@
 @property --ginzzzu-flip-scale-x {
   syntax: "<number>";
-  inherits: true;
+  inherits: false;
   initial-value: 1;
 }
 
 @property --shakeX {
   syntax: "<length>";
-  inherits: true;
+  inherits: false;
   initial-value: 0px;
 }
 
 @property --bobY {
   syntax: "<length>";
-  inherits: true;
+  inherits: false;
   initial-value: 0px;
 }
 
 @property --pulse {
   syntax: "<number>";
-  inherits: true;
+  inherits: false;
   initial-value: 1;
 }
 
 @property --tilt {
   syntax: "<angle>";
-  inherits: true;
+  inherits: false;
   initial-value: 0deg;
 }
 
 @property --ginzzzu-drag-x {
   syntax: "<length>";
-  inherits: true;
+  inherits: false;
   initial-value: 0px;
 }
 
 @property --ginzzzu-manual-x {
   syntax: "<length>";
-  inherits: true;
+  inherits: false;
   initial-value: 0px;
 }
 
 @property --ginzzzu-drag-y {
   syntax: "<length>";
-  inherits: true;
+  inherits: false;
   initial-value: 0px;
 }
 
 @property --ginzzzu-manual-y {
   syntax: "<length>";
-  inherits: true;
+  inherits: false;
   initial-value: 0px;
 }
 
 @property --ginzzzu-manual-tilt {
   syntax: "<angle>";
-  inherits: true;
+  inherits: false;
   initial-value: 0deg;
 }
 
 @property --ginzzzu-manual-scale {
   syntax: "<number>";
-  inherits: true;
+  inherits: false;
   initial-value: 1;
 }
 
 @property --ginzzzu-drag-scale {
   syntax: "<number>";
-  inherits: true;
+  inherits: false;
   initial-value: 1;
 }
 
 @property --ginzzzu-drag-lift {
   syntax: "<length>";
-  inherits: true;
+  inherits: false;
   initial-value: 0px;
 }
 
 @property --ginzzzu-drag-tilt {
   syntax: "<angle>";
-  inherits: true;
+  inherits: false;
   initial-value: 0deg;
 }
 
@@ -317,6 +317,9 @@ div.ginzzzu-portrait-wrapper.ginzzzu-portrait-dimmed {
   opacity: 0.35;
   transition: opacity 180ms ease-out, filter 180ms ease-out;
   pointer-events: none !important;
+  /* opacity does not stop an animation, so the emotion motions kept burning a
+     frame each while the UI was supposedly hidden. */
+  animation-play-state: paused !important;
 }
 
 #ginzzzu-portrait-layer.ginzzzu-portrait-ui-hidden #ginzzzu-portrait-names .ginzzzu-portrait-name {
@@ -455,12 +458,16 @@ body.ginzzzu-sidebar-expanded.ginzzzu-sidebar-chat-tab-present:not(.ginzzzu-side
   opacity: 0;
   pointer-events: none;
   z-index: 0;
+  transition: opacity var(--ginzzzu-blur-speed) ease-out;
 }
 
+/* Transition opacity, never backdrop-filter: animating the blur RADIUS forces a
+   fresh full-viewport gaussian pass on every frame of the fade, and the radius
+   can never be cached. Fading a constant-radius surface in is compositor-only. */
 #ginzzzu-portrait-layer.ginzzzu-portrait-blur-active::before {
   backdrop-filter: blur(var(--ginzzzu-blur-strength));
   opacity: 1;
-  transition: backdrop-filter var(--ginzzzu-blur-speed) ease-out;
+  transition: opacity var(--ginzzzu-blur-speed) ease-out;
 }
 
 /* When blur is enabled and a portrait is active, set the blur strength */
@@ -480,6 +487,24 @@ body.ginzzzu-performance-mode #ginzzzu-portrait-names .ginzzzu-portrait-name,
 body.ginzzzu-performance-mode #ginzzzu-portrait-ui-toggle-btn,
 body.ginzzzu-performance-mode #ginzzzu-player-portrait-toggle-btn {
   backdrop-filter: none !important;
+}
+
+/* Performance mode must also drop the costs that dwarf backdrop-filter: the
+   multi-pass drop-shadow filter chains on full-height portrait rasters, and the
+   never-ending emotion motion animations. */
+body.ginzzzu-performance-mode #ginzzzu-portrait-layer .ginzzzu-portrait-wrapper img,
+body.ginzzzu-performance-mode #ginzzzu-portrait-layer .ginzzzu-portrait-wrapper > img {
+  filter: none !important;
+  transition: none !important;
+}
+
+body.ginzzzu-performance-mode #ginzzzu-portrait-layer .ginzzzu-portrait-wrapper {
+  animation: none !important;
+}
+
+body.ginzzzu-performance-mode #ginzzzu-portrait-layer .threeo-emo-btn,
+body.ginzzzu-performance-mode #ginzzzu-portrait-layer .threeo-emo-btn .threeo-emo-emoji {
+  filter: none !important;
 }
 
 /* === Focus Blur Effect === */

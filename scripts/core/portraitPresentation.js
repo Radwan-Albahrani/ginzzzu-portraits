@@ -42,6 +42,16 @@ export function actorUpdateTouchesPortraitBaseImage(changes) {
   );
 }
 
+// The module listens on updateActor from four places. An actor update is far more
+// often HP/effects/system data than anything portrait-related, so give every
+// listener one O(1) way to bail before it starts walking property paths.
+export function actorUpdateMayAffectPortraits(changes) {
+  if (!changes || typeof changes !== "object") return false;
+  if (changes.flags?.[MODULE_ID]) return true;
+  if ("name" in changes) return true;
+  return actorUpdateTouchesPortraitBaseImage(changes);
+}
+
 export function getActorBasePortraitImage(actor) {
   if (!actor) return "";
 

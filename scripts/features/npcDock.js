@@ -517,8 +517,14 @@ import {
     }
 
     const isShown = !!foundry.utils.getProperty(actor, FLAG_PORTRAIT_SHOWN);
+    // Flip the card on this frame. Waiting for the write to round-trip and come
+    // back as an updateActor hook is what made every dock click feel dead.
+    btn.classList.toggle("is-on", !isShown);
     try { await actor.update({ [FLAG_PORTRAIT_SHOWN]: !isShown }); }
-    catch (e) { console.error("[threeO-dock] toggle error:", e); }
+    catch (e) {
+      btn.classList.toggle("is-on", isShown);
+      console.error("[threeO-dock] toggle error:", e);
+    }
   }
   // ПКМ по карточке: открыть лист
   function onCardRightMouse(ev) {
@@ -526,7 +532,7 @@ import {
     ev.preventDefault();
     const btn = ev.currentTarget;
     const actor = game.actors.get(btn.dataset.actorId);
-    if (actor) setTimeout(() => actor.sheet?.render(true), 100);
+    actor?.sheet?.render(true);
   }
 
   // СКМ (колёсико) по карточке NPC — пометить/снять избранное
@@ -538,16 +544,13 @@ import {
     const actor = game.actors.get(btn.dataset.actorId);
     if (!actor) return;
     const isFav = !!foundry.utils.getProperty(actor, FLAG_FAVORITE);
+    const animationClass = isFav ? 'removing-from-favorites' : 'adding-to-favorites';
+    // Run the 100ms flourish alongside the write rather than in front of it; the
+    // write used to start only after the animation had already finished.
+    btn.classList.add(animationClass);
+    setTimeout(() => btn.classList.remove(animationClass), 100);
     try {
-      const animationClass = isFav ? 'removing-from-favorites' : 'adding-to-favorites';
-      // Добавляем соответствующий класс анимации
-      btn.classList.add(animationClass);
-      // Ждем окончания анимации перед обновлением
-      await new Promise(resolve => setTimeout(resolve, 100));
       await actor.update({ [FLAG_FAVORITE]: !isFav });
-      scheduleRebuild(0);
-      // Удаляем класс анимации
-      btn.classList.remove(animationClass);
     } catch (e) {
       console.error("[threeO-dock] fav toggle error:", e);
       btn.classList.remove('adding-to-favorites');
@@ -622,6 +625,8 @@ import {
       const FLAG_FAV_PC = `flags.${MODULE_ID}.pcFavorite`;
 
       const img = document.createElement("img");
+      img.loading = "lazy";
+      img.decoding = "async";
       img.src = preview.image;
       img.alt = preview.accessibleName || "Player";
       btn.appendChild(img);
@@ -660,15 +665,16 @@ import {
         ev.preventDefault();
         ev.stopPropagation();
         const isFav = !!foundry.utils.getProperty(a, `flags.${MODULE_ID}.pcFavorite`);
+        const card = ev.currentTarget;
+        const animationClass = isFav ? 'removing-from-favorites' : 'adding-to-favorites';
+        card.classList.add(animationClass);
+        setTimeout(() => card.classList.remove(animationClass), 100);
         try {
-          const animationClass = isFav ? 'removing-from-favorites' : 'adding-to-favorites';
-          ev.currentTarget.classList.add(animationClass);
-          await new Promise(resolve => setTimeout(resolve, 100));
           await a.update({ [`flags.${MODULE_ID}.pcFavorite`]: !isFav });
-           scheduleRebuild(0); 
-          } catch (e) {
-             console.error(e);
-          }
+        } catch (e) {
+          card.classList.remove(animationClass);
+          console.error(e);
+        }
       });
 
       fragment.appendChild(btn);
@@ -764,6 +770,8 @@ import {
       btn.title = makeTooltip(a, preview.tooltipName);
 
       const img = document.createElement("img");
+      img.loading = "lazy";
+      img.decoding = "async";
       img.src = preview.image;
       img.alt = preview.accessibleName || "NPC";
       btn.appendChild(img);
@@ -831,6 +839,8 @@ import {
       btn.title = makeTooltip(a, preview.tooltipName);
 
       const img = document.createElement("img");
+      img.loading = "lazy";
+      img.decoding = "async";
       img.src = preview.image;
       img.alt = preview.accessibleName || "NPC";
       btn.appendChild(img);
@@ -908,6 +918,8 @@ import {
         btn.title = makeTooltip(a, preview.tooltipName) || preview.accessibleName;
 
         const img = document.createElement('img');
+        img.loading = 'lazy';
+        img.decoding = 'async';
         img.src = preview.image;
         img.alt = preview.accessibleName || '';
         img.draggable = false;
@@ -934,7 +946,12 @@ import {
           }
 
           const shown = !!foundry.utils.getProperty(actor, FLAG_PORTRAIT_SHOWN);
-          try { await actor.update({ [FLAG_PORTRAIT_SHOWN]: !shown }); } catch(e) { console.error('[threeO-dock] mini toggle error', e); }
+          btn.classList.toggle('is-on', !shown);
+          try { await actor.update({ [FLAG_PORTRAIT_SHOWN]: !shown }); }
+          catch(e) {
+            btn.classList.toggle('is-on', shown);
+            console.error('[threeO-dock] mini toggle error', e);
+          }
         });
 
         // Right click: open actor sheet (like main panel)
@@ -942,7 +959,7 @@ import {
           ev.preventDefault();
           ev.stopPropagation();
           const actor = game.actors.get(btn.dataset.actorId);
-          if (actor) setTimeout(() => actor.sheet?.render(true), 50);
+          actor?.sheet?.render(true);
         });
 
         fragment.appendChild(btn);
@@ -1019,11 +1036,15 @@ import {
 
   // Снять показ портретов у ВСЕХ актёров (NPC + PLAYER) по одному — надёжно
   async function hideAllPortraitsAllActors() {
-    const actors = (game.actors?.contents ?? []).filter(a => a && (isNPC(a) || isPC(a)));
-    for (const a of actors) {
-      if (foundry.utils.getProperty(a, FLAG_PORTRAIT_SHOWN)) {
-        try { await a.update({ [FLAG_PORTRAIT_SHOWN]: false }); } catch (e) { console.error(e); }
-      }
+    const updates = (game.actors?.contents ?? [])
+      .filter(a => a && (isNPC(a) || isPC(a)) && foundry.utils.getProperty(a, FLAG_PORTRAIT_SHOWN))
+      .map(a => ({ _id: a.id, [FLAG_PORTRAIT_SHOWN]: false }));
+
+    // One batched write. This was a serial await per shown actor, so clearing N
+    // portraits cost N round trips before the button released.
+    if (updates.length) {
+      try { await Actor.updateDocuments(updates); }
+      catch (e) { console.error("[threeO-dock] hide all portraits failed:", e); }
     }
     if (globalThis.GinzzzuPortraits?.closeAllLocalPortraits) {
       GinzzzuPortraits.closeAllLocalPortraits();
@@ -1079,10 +1100,8 @@ import {
     // Listen for NPC dock layout setting changes
     Hooks.on("preUpdateSetting", (setting, data) => {
       if (setting.key === `${MODULE_ID}.npcDockWidth` || setting.key === `${MODULE_ID}.npcDockRows`) {
-        setTimeout(() => {
-          applyNpcDockLayout();
-          scheduleRebuild(0);
-        }, 50);
+        applyNpcDockLayout();
+        scheduleRebuild(0);
       }
     });
 
@@ -1110,10 +1129,15 @@ import {
     // сцена
     Hooks.on("canvasReady", () => scheduleRebuild());
 
-    // токены
-    Hooks.on("createToken",  () => scheduleRebuild());
-    // Hooks.on("updateToken",  () => scheduleRebuild());
-    Hooks.on("deleteToken",  () => scheduleRebuild());
+    // токены — актуальны только для источника "со сцены"
+    const rebuildIfSceneSourced = () => {
+      // A full dock rebuild recreates every card and re-requests every thumbnail.
+      // Token membership only changes what the dock shows in "from-scene" mode.
+      try { if (getFolderSel() !== "from-scene") return; } catch (e) {}
+      scheduleRebuild();
+    };
+    Hooks.on("createToken", rebuildIfSceneSourced);
+    Hooks.on("deleteToken", rebuildIfSceneSourced);
   });
 
    function selectMatching(sel, textToMtach) {

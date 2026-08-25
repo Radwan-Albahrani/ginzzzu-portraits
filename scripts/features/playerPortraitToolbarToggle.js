@@ -54,17 +54,26 @@ function upsertButton() {
   btn.title = game.i18n.localize(active ? "GINZZZUPORTRAITS.playerHidePortrait": "GINZZZUPORTRAITS.playerShowPortrait");
   btn.setAttribute("aria-pressed", active ? "true" : "false");
 
+  const paintState = (state) => {
+    btn.setAttribute("aria-pressed", state ? "true" : "false");
+    btn.title = game.i18n.localize(state ? "GINZZZUPORTRAITS.playerHidePortrait": "GINZZZUPORTRAITS.playerShowPortrait");
+    btn.classList.toggle("active", state);
+  };
+
   btn.addEventListener("click", async (ev) => {
     ev.preventDefault();
     ev.stopPropagation();
+
+    // Paint the next state before the write, not after it resolves.
+    const before = getLinkedCharacter();
+    const next = before ? !isShown(before) : false;
+    if (before) paintState(next);
+
     await toggleMyPortrait();
 
-    // обновим pressed/tooltip
     const a = getLinkedCharacter();
     const now = a ? isShown(a) : false;
-    btn.setAttribute("aria-pressed", now ? "true" : "false");
-    btn.title = game.i18n.localize(now ? "GINZZZUPORTRAITS.playerHidePortrait": "GINZZZUPORTRAITS.playerShowPortrait");
-    btn.classList.toggle("active", now);
+    if (now !== next) paintState(now);
   });
 
   // Вставляем рядом с глазом
@@ -72,15 +81,16 @@ function upsertButton() {
 }
 
 Hooks.once("ready", () => {
-  // Портретный HUD может создаться не мгновенно; сделаем несколько попыток
-  // (без таймеров в фоне — просто короткая серия)
-  let tries = 0;
-  const tick = () => {
-    tries += 1;
+  // The anchor button announces itself, so wait for that event instead of polling
+  // every 150ms for up to 3 seconds before this button could appear.
+  upsertButton();
+  if (document.getElementById("ginzzzu-player-portrait-toggle-btn")) return;
+
+  const onAnchorReady = () => {
     upsertButton();
-    if (!document.getElementById("ginzzzu-player-portrait-toggle-btn") && tries < 20) {
-      setTimeout(tick, 150);
+    if (document.getElementById("ginzzzu-player-portrait-toggle-btn")) {
+      document.removeEventListener("ginzzzu-portraits:ui-toggle-ready", onAnchorReady);
     }
   };
-  tick();
+  document.addEventListener("ginzzzu-portraits:ui-toggle-ready", onAnchorReady);
 });

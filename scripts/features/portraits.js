@@ -5,6 +5,7 @@ import {
   isPortraitControlKeyActive
 } from "../keybindings.js";
 import {
+  actorUpdateMayAffectPortraits,
   actorUpdateTouchesPortraitBaseImage,
   getActorPortraitDisplayName,
   getActorPortraitImage
@@ -162,12 +163,14 @@ function _toneApplyToRootVars(root = document.getElementById("ginzzzu-portrait-l
 let toneRefreshFrame = null;
 
 function _scheduleToneRefresh() {
-  const root = document.getElementById("ginzzzu-portrait-layer");
-  if (!root?.querySelector(".ginzzzu-portrait-wrapper")) return;
+  // lightingRefresh fires many times per second while tokens move, so the frame
+  // gate has to come before the DOM queries, not after them.
   if (toneRefreshFrame !== null) return;
   toneRefreshFrame = requestAnimationFrame(() => {
     toneRefreshFrame = null;
-    _toneApplyToRootVars();
+    const root = document.getElementById("ginzzzu-portrait-layer");
+    if (!root?.querySelector(".ginzzzu-portrait-wrapper")) return;
+    _toneApplyToRootVars(root);
   });
 }
 
@@ -488,14 +491,40 @@ const FRAME = {
   }
 
   // ---- DOM HUD внутри #interface ----
+  // getDomHud runs in animation-frame loops and pointer handlers, so neither the
+  // settings read nor the element lookup may happen per call.
+  let _hidePortraitsCache = null;
+  let _cachedDomHudRoot = null;
+
+  function arePortraitsHiddenForClient() {
+    if (_hidePortraitsCache === null) {
+      try {
+        _hidePortraitsCache = !!game.settings.get(MODULE_ID, "hidePortraits");
+      } catch (e) {
+        _hidePortraitsCache = false;
+      }
+    }
+    return _hidePortraitsCache;
+  }
+
+  function invalidatePortraitLayerCaches() {
+    _hidePortraitsCache = null;
+    _cachedDomHudRoot = null;
+  }
+
   function getDomHud() {
     // Check if portraits are disabled for this client
-    if (game.settings.get(MODULE_ID, "hidePortraits")) {
+    if (arePortraitsHiddenForClient()) {
       return null;
+    }
+
+    if (_cachedDomHudRoot?.isConnected) {
+      return _cachedDomHudRoot;
     }
 
     let root = document.getElementById("ginzzzu-portrait-layer");
     if (root) {
+      _cachedDomHudRoot = root;
       return root;
     }
 
@@ -646,12 +675,15 @@ const FRAME = {
 
       // Add button to root so it's positioned relative to portrait layer
       root.appendChild(btn);
+      // Announce it so dependants can attach instead of polling for it.
+      document.dispatchEvent(new CustomEvent("ginzzzu-portraits:ui-toggle-ready"));
     } catch (e) {
       console.warn('[ginzzzu-portraits] failed to create UI toggle button:', e);
     }
 
     _toneApplyToRootVars(root);
     document.getElementById("interface").appendChild(root);
+    _cachedDomHudRoot = root;
     return root;
   }
 
@@ -662,30 +694,40 @@ const FRAME = {
       const namesContainer = root.querySelector('#ginzzzu-portrait-names');
       if (!namesContainer) return;
 
-      const wrappers = Array.from(root.querySelectorAll('.ginzzzu-portrait-wrapper'));
+      const badgeNodes = namesContainer.querySelectorAll('.ginzzzu-portrait-name[data-actor-id]');
+      if (!badgeNodes.length) return;
+
       const badgesByActorId = new Map(
-        Array.from(namesContainer.querySelectorAll('.ginzzzu-portrait-name[data-actor-id]'))
-          .map(badge => [badge.dataset.actorId, badge])
+        Array.from(badgeNodes).map(badge => [badge.dataset.actorId, badge])
       );
-      for (const wrapper of wrappers) {
+
+      // Two strict passes: every geometry read first, then every style write.
+      // Interleaving them forced a synchronous reflow per portrait, and this runs
+      // inside an animation-frame loop.
+      const pending = [];
+      for (const wrapper of root.querySelectorAll('.ginzzzu-portrait-wrapper')) {
         const actorId = wrapper.dataset.actorId;
         if (!actorId) continue;
         const badge = badgesByActorId.get(actorId);
         if (!badge) continue;
-        // Horizontal: center above wrapper
+
+        let centerX = null;
         try {
           const rect = wrapper.getBoundingClientRect();
-          const centerX = rect.left + (rect.width / 2);
-          badge.style.left = `${centerX}px`;
+          centerX = rect.left + (rect.width / 2);
         } catch (e) {}
 
-        // Vertical placement: try to reuse wrapper variable if present
-        const nameTopVar = wrapper.style.getPropertyValue('--threeo-portrait-name-top') || '50vh';
-        // badge bottom should equal calc(100vh - nameTopVar)
-        badge.style.bottom = `calc(100vh - ${nameTopVar})`;
+        pending.push({
+          badge,
+          centerX,
+          nameTopVar: wrapper.style.getPropertyValue('--threeo-portrait-name-top') || '50vh',
+          fontSize: wrapper.style.getPropertyValue('--threeo-portrait-name-font-size')
+        });
+      }
 
-        // font-size propagation
-        const fontSize = wrapper.style.getPropertyValue('--threeo-portrait-name-font-size');
+      for (const { badge, centerX, nameTopVar, fontSize } of pending) {
+        if (centerX !== null) badge.style.left = `${centerX}px`;
+        badge.style.bottom = `calc(100vh - ${nameTopVar})`;
         if (fontSize) badge.style.fontSize = fontSize;
       }
     }
@@ -760,25 +802,26 @@ const FRAME = {
   const portraitManualZIndexes = new Map();
   let portraitLayerOrder = [];
 
+  // A drag class is cleared by the peer's "end" packet. If that packet never
+  // arrives (peer reloads or disconnects mid-drag) the class sticks, and an
+  // unbounded follow loop would then run a forced layout every frame for the rest
+  // of the session, which starves every other UI interaction. Hard-cap it.
+  const NAME_FOLLOW_MAX_MS = 6000;
+
   function scheduleNamePositionsUpdate() {
     if (namePositionFrame !== null) return;
     namePositionFrame = requestAnimationFrame(() => {
       namePositionFrame = null;
       try { updateNamePositions(); } catch (e) {}
-      const root = getDomHud();
       const now = performance?.now?.() ?? Date.now();
-      if (
-        now < nameFollowUntil ||
-        root?.querySelector?.(".ginzzzu-portrait-name-dragging, .ginzzzu-portrait-name-returning")
-      ) {
-        scheduleNamePositionsUpdate();
-      }
+      if (now < nameFollowUntil) scheduleNamePositionsUpdate();
     });
   }
 
   function followNamePositionsFor(durationMs = 0) {
     const now = performance?.now?.() ?? Date.now();
-    nameFollowUntil = Math.max(nameFollowUntil, now + Math.max(0, Number(durationMs) || 0));
+    const requested = Math.min(NAME_FOLLOW_MAX_MS, Math.max(0, Number(durationMs) || 0));
+    nameFollowUntil = Math.max(nameFollowUntil, now + requested);
     scheduleNamePositionsUpdate();
   }
 
@@ -1199,7 +1242,9 @@ const FRAME = {
     badge.classList.add("ginzzzu-portrait-name-dragging");
     badge.classList.remove("ginzzzu-portrait-name-returning");
     badge.classList.toggle("ginzzzu-portrait-name-remote-dragging", !!state.remote);
-    scheduleNamePositionsUpdate();
+    // Track the wrapper past the last drag update so a remote drag's tweened glide
+    // stays smooth; it re-arms per update and expires on its own if updates stop.
+    followNamePositionsFor(200);
   }
 
   function clearPortraitNameDragVisual(state, { animateBack = false } = {}) {
@@ -2768,16 +2813,11 @@ function _onPortraitClick(ev) {
 
     if (existing) { try { existing.remove(); } catch {} ; map.delete(actorId); }
 
-    // Preload image before inserting into DOM to avoid flashing broken images
-    let finalSrc = img;
-    try {
-      await _preloadImage(img);
-    } catch (e) {
-      console.warn("[threeO-portraits] image preload failed for", img, " — using placeholder");
-      finalSrc = "icons/svg/mystery-man.svg";
-      // attempt to preload placeholder (best-effort)
-      try { await _preloadImage(finalSrc); } catch {}
-    }
+    // Do NOT await the image here. The reveal is already gated on el.onload below,
+    // so awaiting only delayed the DOM insert (and every other portrait's relayout)
+    // by a full download+decode of full-resolution actor art — with a 60s worst
+    // case. onerror swaps in the placeholder instead.
+    const finalSrc = img;
 
         const el = document.createElement("img");
         el.className = "ginzzzu-portrait";
@@ -2952,7 +2992,20 @@ function _onPortraitClick(ev) {
       revealStarted = true;
       revealPortrait?.();
     };
-    el.onerror = el.onload;
+
+    // The removed preload used to substitute the placeholder on a bad path; do it
+    // here instead, so a broken image never gets revealed.
+    const PORTRAIT_PLACEHOLDER_SRC = "icons/svg/mystery-man.svg";
+    let placeholderTried = false;
+    el.onerror = () => {
+      if (!placeholderTried && !el.src.endsWith(PORTRAIT_PLACEHOLDER_SRC)) {
+        placeholderTried = true;
+        console.warn("[threeO-portraits] portrait image failed to load:", img, "— using placeholder");
+        el.src = PORTRAIT_PLACEHOLDER_SRC;
+        return;
+      }
+      el.onload();
+    };
     if (el.complete) el.onload();
   }
 
@@ -2966,6 +3019,9 @@ function _onPortraitClick(ev) {
     // replace `el` before the hide timeout fires, leaving the replacement in
     // the DOM if we try to find the wrapper through the old image later.
     const wrapper = el.closest(".ginzzzu-portrait-wrapper");
+    // The optimistic local close and the round-tripped updateActor hook can both
+    // land inside the fade window; only the first may run.
+    if (wrapper?.dataset.threeoPortraitClosing === "1") return;
     if (wrapper) {
       wrapper.dataset.threeoPortraitClosing = "1";
       // Invalidate a transition which may already be waiting on image decode.
@@ -3048,13 +3104,27 @@ function _onPortraitClick(ev) {
       wrapper.dataset[lockKey] = token;
       const loadTimeoutMs = Math.max(8000, Math.min(20000, duration + 8000));
 
+      // Start the decode WITHOUT awaiting it, so the fade-out below overlaps the
+      // download instead of queueing behind it. Awaiting first made an emotion
+      // click look dead for the whole fetch of full-resolution actor art.
+      const decodePromise = _loadDecodedImageElement(newSrc, loadTimeoutMs);
+      decodePromise.catch(() => {});
+
       let preparedImg = null;
-      try {
-        preparedImg = await _loadDecodedImageElement(newSrc, loadTimeoutMs);
-      } catch (e) {
-        console.warn("[threeO-portraits] preload failed for emotion image", newSrc, e);
-        if (wrapper.dataset[lockKey] === token) delete wrapper.dataset[lockKey];
-        return;
+      const awaitPreparedImage = async () => {
+        if (preparedImg) return true;
+        try {
+          preparedImg = await decodePromise;
+          return true;
+        } catch (e) {
+          console.warn("[threeO-portraits] preload failed for emotion image", newSrc, e);
+          if (wrapper.dataset[lockKey] === token) delete wrapper.dataset[lockKey];
+          return false;
+        }
+      };
+
+      if (!duration) {
+        if (!await awaitPreparedImage()) return;
       }
 
       if (wrapper.dataset[lockKey] !== token || !imgEl.isConnected) return;
@@ -3151,6 +3221,11 @@ function _onPortraitClick(ev) {
       // cross-fade it in. This keeps the old image visible during out-animation.
       const actorIdForMap = imgEl.dataset.actorId;
       const map = domStore();
+
+      // The decode ran concurrently with the fade-out above; collect it now. In the
+      // common cached case it is already settled and this does not wait at all.
+      if (!await awaitPreparedImage()) return;
+      if (wrapper.dataset[lockKey] !== token || !imgEl.isConnected) return;
 
       // Use the already decoded off-DOM image as the overlay, avoiding a second src load.
       const newImgEl = preparedImg;
@@ -3250,6 +3325,7 @@ function _onPortraitClick(ev) {
 
   // ---- Реакция всех клиентов на смену флага актёра ----
   Hooks.on("updateActor", (actor, changes) => {
+    if (!actorUpdateMayAffectPortraits(changes)) return;
     // Проверяем только если FLAG_PORTRAIT_SHOWN РЕАЛЬНО изменился
     const hasFlagChange = foundry.utils.hasProperty(changes, FLAG_PORTRAIT_SHOWN);
     if (!hasFlagChange) return;
@@ -3273,6 +3349,7 @@ function _onPortraitClick(ev) {
   
   // === Автообновление имён на портретах при rename актёра ===
   Hooks.on("updateActor", (actor, changed) => {
+    if (!actorUpdateMayAffectPortraits(changed)) return;
     const flipFlagPath = `flags.${MODULE_ID}.portraitFlipX`;
     const flipChanged = foundry.utils.hasProperty(changed, flipFlagPath);
     const displayNameChanged =
@@ -3419,6 +3496,7 @@ Hooks.once("ready", () => {
   Hooks.on("updateActor", (actor, changes) => {
     try {
       if (!actor?.id) return;
+      if (!actorUpdateMayAffectPortraits(changes)) return;
 
       // Проверяем, что изменилось именно то, что влияет на картинку эмоции
       const emotionChanged = foundry.utils.hasProperty(changes, FLAG_PORTRAIT_EMOTION);
@@ -3534,6 +3612,10 @@ Hooks.once("ready", () => {
 
   Hooks.on("lightingRefresh", _scheduleToneRefresh);
 
+  Hooks.on("updateSetting", (setting) => {
+    if (setting?.key === `${MODULE_ID}.hidePortraits`) invalidatePortraitLayerCaches();
+  });
+
   // Перераскладка при изменении размера окна
   // Use a debounced handler so rapid resizes trigger a single relayout.
   let __threeo_portraits_resizeTimer = null;
@@ -3583,8 +3665,28 @@ Hooks.once("ready", () => {
     }
 
     const shown = !!foundry.utils.getProperty(actor, FLAG_PORTRAIT_SHOWN);
+    const next = !shown;
+
+    // Apply locally on this frame instead of waiting for the write to round-trip
+    // and come back as an updateActor hook. Both entry points are idempotent, so
+    // the hook re-firing for this client is a no-op.
     try {
-      await actor.update({ [FLAG_PORTRAIT_SHOWN]: !shown });
+      if (next) {
+        openLocalPortrait({
+          actorId: actor.id,
+          img: _getActorImage(actor),
+          name: getActorDisplayName(actor),
+          appendAsNewest: true
+        });
+      } else {
+        closeLocalPortrait(actor.id);
+      }
+    } catch (e) {
+      console.error("[threeO-portraits] togglePortrait local apply error:", e);
+    }
+
+    try {
+      await actor.update({ [FLAG_PORTRAIT_SHOWN]: next });
     } catch (e) {
       console.error("[threeO-portraits] togglePortrait error:", e);
     }
@@ -3673,13 +3775,13 @@ Hooks.once("ready", () => {
       _blurRemovalTimeout = null;
     }
 
-    // Smoothly transition blur back to 0px
-    root.style.setProperty("--ginzzzu-blur-strength-value", "0px");
-    
-    // Remove class after transition completes to reset everything
+    // Fade the backdrop surface out via opacity (dropping the class) rather than
+    // ramping the blur radius down to 0px — a changing radius re-blurs the whole
+    // viewport on every frame of the fade.
     const blurSpeed = Math.max(100, Math.min(2000, Number(game.settings.get(MODULE_ID, "portraitBlurSpeed")) || 400));
+    root.classList.remove("ginzzzu-portrait-blur-active");
+
     _blurRemovalTimeout = setTimeout(() => {
-      root.classList.remove("ginzzzu-portrait-blur-active");
       root.style.removeProperty("--ginzzzu-blur-strength-value");
       root.style.removeProperty("--ginzzzu-blur-speed-value");
       _blurRemovalTimeout = null;

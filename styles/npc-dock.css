@@ -20,7 +20,9 @@
   background: rgba(12, 8, 16, 0.52);
   box-shadow: 0 8px 24px rgba(0,0,0,0.35);
   backdrop-filter: none;
-  transition: left 0.3s ease-in-out, bottom 0.3s ease-in-out, width 0.3s ease-in-out, padding 0.3s ease-in-out, background-color 0.2s ease;
+  /* width/padding are layout properties; animating them reflowed every card in the
+     dock on every frame of the 300ms collapse. Position and colour only. */
+  transition: left 0.3s ease-in-out, bottom 0.3s ease-in-out, background-color 0.2s ease;
 }
 
 /* === Collapse Button Positioning === */
@@ -335,7 +337,11 @@ body.ginzzzu-sidebar-expanded:not(.ginzzzu-sidebar-content-active).ginzzzu-quick
   box-shadow: var(--folder-shadow, 0 6px 16px rgba(0,0,0,0.45));
   transition: transform 120ms ease, box-shadow 120ms ease, border-color 120ms ease;
 }
-#ginzzzu-npc-dock .item:hover { transform: translateY(-2px); box-shadow: 0 10px 10px rgba(0,0,0,0.55); transform: scale(0.98);}
+/* The second transform used to overwrite the first, so the lift never happened. */
+#ginzzzu-npc-dock .item:hover {
+  transform: translateY(-2px) scale(0.98);
+  box-shadow: 0 10px 10px rgba(0,0,0,0.55);
+}
 
 #ginzzzu-npc-dock .item img {
     width: 100%;
@@ -405,7 +411,6 @@ body.ginzzzu-sidebar-expanded:not(.ginzzzu-sidebar-content-active).ginzzzu-quick
   transform-origin: center center;
   transition: border-color 120ms ease, box-shadow 120ms ease;
   will-change: auto;
-  backface-visibility: hidden;
   box-shadow: 0 0 8px rgba(255, 215, 106, 0.2);
 }
 

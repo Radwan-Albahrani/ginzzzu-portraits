@@ -12,7 +12,9 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  animation: slideIn 0.3s ease-out;
+  /* Runs for every row on every dialog open (the move handlers replay it too), so
+     it gates how fast the config screen reads as settled. Shortened, not removed. */
+  animation: slideIn 0.15s ease-out;
 }
 
 @keyframes slideIn {
@@ -37,13 +39,15 @@
   }
 }
 
+/* Ceiling stays at 1000px so nothing can ever clip; the duration is what shortens,
+   which is what actually bounds how many frames reflow this subtree. */
 .emotion-content {
   display: flex;
   flex-direction: column;
   gap: 10px;
   max-height: 1000px;
   overflow: hidden;
-  transition: max-height 0.3s ease, opacity 0.3s ease;
+  transition: max-height 0.18s ease, opacity 0.18s ease;
   opacity: 1;
 }
 
