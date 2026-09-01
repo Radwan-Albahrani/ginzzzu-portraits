@@ -86,6 +86,12 @@
   position: relative;
   overflow: visible;
 
+  /* Always-on portrait transparency (portraitOpacity setting). Applied to the
+     wrapper, not the <img>, so it multiplies with the image's own inline 0 -> 1
+     reveal and emotion cross-fades instead of fighting them. Default 1 = no
+     change and no extra compositing layer. */
+  opacity: var(--ginzzzu-portrait-opacity, 1);
+
   /* Точка вращения и базовое значение флипа для совместной анимации */
   transform-origin: center center;
   --flip-scale-x: 1;
@@ -314,7 +320,9 @@ div.ginzzzu-portrait-wrapper.ginzzzu-portrait-dimmed {
 
 /* --- Hide UI toggle: make portraits semi-transparent and ignore pointer events --- */
 #ginzzzu-portrait-layer.ginzzzu-portrait-ui-hidden .ginzzzu-portrait-wrapper {
-  opacity: 0.35;
+  /* Driven by the portraitUIHiddenOpacity client setting; the fallback is the
+     default that applies before settings are read (was a hardcoded 0.35). */
+  opacity: var(--ginzzzu-ui-hidden-opacity, 0);
   transition: opacity 180ms ease-out, filter 180ms ease-out;
   pointer-events: none !important;
   /* opacity does not stop an animation, so the emotion motions kept burning a

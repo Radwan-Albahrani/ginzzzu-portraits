@@ -269,6 +269,7 @@ const SETTINGS_GROUPS = [
       "portraitFocusBlurStrength",
       "portraitFocusPortraitBlurEnabled",
       "portraitFocusPortraitBlurStrength",
+      "portraitOpacity",
       "portraitFadeMs",
       "portraitMoveMs",
       "portraitDragAnimate",
@@ -286,6 +287,7 @@ const SETTINGS_GROUPS = [
       "portraitFlipAccess",
       "portraitDragAccess",
       "portraitUIToggleVisibility",
+      "portraitUIHiddenOpacity",
       "playerPortraitToolbarButton"
     ]
   },
@@ -761,6 +763,30 @@ Hooks.once("init", () => {
     requiresReload: true
   });
 
+  reg("portraitOpacity", {
+    name: game.i18n.localize("GINZZZUPORTRAITS.Settings.portraitOpacity.name"),
+    hint: game.i18n.localize("GINZZZUPORTRAITS.Settings.portraitOpacity.hint"),
+    scope: "client",
+    config: true,
+    type: Number,
+    default: 1,
+    range: { min: 0.1, max: 1, step: 0.05 },
+    requiresReload: false,
+    onChange: () => applyPortraitOpacity()
+  });
+
+  reg("portraitUIHiddenOpacity", {
+    name: game.i18n.localize("GINZZZUPORTRAITS.Settings.portraitUIHiddenOpacity.name"),
+    hint: game.i18n.localize("GINZZZUPORTRAITS.Settings.portraitUIHiddenOpacity.hint"),
+    scope: "client",
+    config: true,
+    type: Number,
+    default: 0,
+    range: { min: 0, max: 1, step: 0.05 },
+    requiresReload: false,
+    onChange: () => applyPortraitUIHiddenOpacity()
+  });
+
   // Show player toolbar button near the portrait UI (world setting)
   reg("playerPortraitToolbarButton", {
     name: game.i18n.localize("GINZZZUPORTRAITS.Settings.playerPortraitToolbarButton.name"),
@@ -1172,6 +1198,22 @@ function collectPCFoldersForSettings() {
 }
 
 // После загрузки мира динамически дополняем choices для pcDockFolder папками с игроками
+function applyPortraitOpacity() {
+  try {
+    const raw = Number(game.settings.get(MODULE_ID, "portraitOpacity"));
+    const value = Number.isFinite(raw) ? Math.max(0.1, Math.min(1, raw)) : 1;
+    document.documentElement.style.setProperty("--ginzzzu-portrait-opacity", String(value));
+  } catch (_) {}
+}
+
+function applyPortraitUIHiddenOpacity() {
+  try {
+    const raw = Number(game.settings.get(MODULE_ID, "portraitUIHiddenOpacity"));
+    const value = Number.isFinite(raw) ? Math.max(0, Math.min(1, raw)) : 0;
+    document.documentElement.style.setProperty("--ginzzzu-ui-hidden-opacity", String(value));
+  } catch (_) {}
+}
+
 function applyPerformanceModeClass() {
   try {
     const enabled = !!game.settings.get(MODULE_ID, "performanceMode");
@@ -1181,6 +1223,8 @@ function applyPerformanceModeClass() {
 
 Hooks.once("ready", () => {
   applyPerformanceModeClass();
+  applyPortraitOpacity();
+  applyPortraitUIHiddenOpacity();
   if (!game.user?.isGM) return;
 
   try {
@@ -1218,6 +1262,14 @@ Hooks.on("updateSetting", (setting) => {
 
   if (setting?.key === `${MODULE_ID}.performanceMode`) {
     applyPerformanceModeClass();
+  }
+
+  if (setting?.key === `${MODULE_ID}.portraitOpacity`) {
+    applyPortraitOpacity();
+  }
+
+  if (setting?.key === `${MODULE_ID}.portraitUIHiddenOpacity`) {
+    applyPortraitUIHiddenOpacity();
   }
 });
 

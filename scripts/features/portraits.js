@@ -2497,6 +2497,36 @@ function _onPortraitClick(ev) {
     return m;
   }
 
+  // Shift the rail so the real (rendered) portrait bounds sit centered within the
+  // visible canvas area. Overrides the sidebar padding shift and any natural-width
+  // overflow; when the content is wider than the available area it spills equally
+  // on both sides rather than off a single edge.
+  function keepPortraitRowOnScreen(imgs, rail, vw, sidebarW, leftPad) {
+    if (!rail || !imgs?.length) return;
+
+    rail.style.transform = "none";
+
+    let minLeft = Infinity;
+    let maxRight = -Infinity;
+    for (const el of imgs) {
+      const rect = el.getBoundingClientRect();
+      if (rect.width < 1) continue;
+      if (rect.left < minLeft) minLeft = rect.left;
+      if (rect.right > maxRight) maxRight = rect.right;
+    }
+    if (minLeft === Infinity) return;
+
+    const availLeft = leftPad;
+    const availRight = vw - FRAME.sidePadPx - sidebarW;
+    if (availRight <= availLeft) return;
+
+    const contentCenter = (minLeft + maxRight) / 2;
+    const availCenter = (availLeft + availRight) / 2;
+    const shift = Math.round(availCenter - contentCenter);
+
+    rail.style.transform = shift ? `translateX(${shift}px)` : "none";
+  }
+
   // Применить «жёсткую» геометрию рамки и общий зазор
   function applyGeometry(imgs, vw) {
     // вычисляем базовую ширину рамки из процента и ограничений
@@ -2665,6 +2695,14 @@ function _onPortraitClick(ev) {
       }
     });
 
+    // Keep the whole portrait row centered inside the VISIBLE canvas area (viewport
+    // minus the sidebar), measured from real rendered bounds. In visual novel mode a
+    // portrait renders at its natural width and overflows its layout box, and the
+    // sidebar padding shifts the centered row left, so on the GM (sidebar open) the
+    // leftmost portrait was pushed off the left screen edge while players saw it fine.
+    // Recentering from actual bounds overrides both. Runs on layout events only.
+    keepPortraitRowOnScreen(imgs, rail, vw, sidebarW, leftPad);
+
     applyPortraitLayerOrder({ root });
 
     // после перераскладки обновим "тени"/подсветку (на случай изменения порядка)
@@ -2747,6 +2785,32 @@ function _onPortraitClick(ev) {
     });
   }
 
+  // A cross-fade that is interrupted at the wrong moment can leave an image parked
+  // at a partial inline opacity, which looks like a permanently see-through
+  // portrait. Re-assert full opacity on any loaded image that is not currently
+  // mid-transition, so such a state can never outlive the next relayout.
+  // Takes the image list relayout already built, so this adds no DOM query. Per
+  // image it reads inline CSSOM and image-decode flags only, none of which force
+  // style recalc or layout, and the first check exits immediately in the normal
+  // case (inline opacity is "" or "1"). Runs on layout events, never per frame.
+  function healStuckPortraitOpacity(imgs) {
+    for (const img of imgs) {
+      const inline = img.style.opacity;
+      if (!inline || inline === "1") continue;
+
+      const wrapper = img.closest(".ginzzzu-portrait-wrapper");
+      if (!wrapper) continue;
+      if (wrapper.dataset.threeoEmotionTransitionToken) continue;
+      if (wrapper.dataset.threeoPortraitClosing === "1") continue;
+
+      // Never reveal an image that has not decoded yet - that is the deliberate
+      // opacity 0 an opening portrait sits at until its onload fires.
+      if (!img.complete || !img.naturalWidth) continue;
+
+      img.style.opacity = "1";
+    }
+  }
+
   // Перераскладка ряда с FLIP
   function relayoutDomHud(firstRects /* Map<Element, DOMRect> | undefined */) {
     const root = getDomHud();
@@ -2756,6 +2820,8 @@ function _onPortraitClick(ev) {
     const imgs = Array.from(rail.querySelectorAll("img.ginzzzu-portrait"));
     const n = imgs.length;
     if (!n) return;
+
+    healStuckPortraitOpacity(imgs);
 
     if (!firstRects) firstRects = collectFirstRects();
 
@@ -3104,27 +3170,18 @@ function _onPortraitClick(ev) {
       wrapper.dataset[lockKey] = token;
       const loadTimeoutMs = Math.max(8000, Math.min(20000, duration + 8000));
 
-      // Start the decode WITHOUT awaiting it, so the fade-out below overlaps the
-      // download instead of queueing behind it. Awaiting first made an emotion
-      // click look dead for the whole fetch of full-resolution actor art.
-      const decodePromise = _loadDecodedImageElement(newSrc, loadTimeoutMs);
-      decodePromise.catch(() => {});
-
+      // Decode the replacement BEFORE touching any style on the live image. Running
+      // the decode concurrently with the fade-out (as this did briefly) leaves the
+      // portrait sitting at opacity 0 for the whole download, and stuck at a partial
+      // value if the fade is interrupted. Responsiveness is already handled: the
+      // emotion click paints its toolbar/colour state synchronously before we get here.
       let preparedImg = null;
-      const awaitPreparedImage = async () => {
-        if (preparedImg) return true;
-        try {
-          preparedImg = await decodePromise;
-          return true;
-        } catch (e) {
-          console.warn("[threeO-portraits] preload failed for emotion image", newSrc, e);
-          if (wrapper.dataset[lockKey] === token) delete wrapper.dataset[lockKey];
-          return false;
-        }
-      };
-
-      if (!duration) {
-        if (!await awaitPreparedImage()) return;
+      try {
+        preparedImg = await _loadDecodedImageElement(newSrc, loadTimeoutMs);
+      } catch (e) {
+        console.warn("[threeO-portraits] preload failed for emotion image", newSrc, e);
+        if (wrapper.dataset[lockKey] === token) delete wrapper.dataset[lockKey];
+        return;
       }
 
       if (wrapper.dataset[lockKey] !== token || !imgEl.isConnected) return;
@@ -3221,11 +3278,6 @@ function _onPortraitClick(ev) {
       // cross-fade it in. This keeps the old image visible during out-animation.
       const actorIdForMap = imgEl.dataset.actorId;
       const map = domStore();
-
-      // The decode ran concurrently with the fade-out above; collect it now. In the
-      // common cached case it is already settled and this does not wait at all.
-      if (!await awaitPreparedImage()) return;
-      if (wrapper.dataset[lockKey] !== token || !imgEl.isConnected) return;
 
       // Use the already decoded off-DOM image as the overlay, avoiding a second src load.
       const newImgEl = preparedImg;
